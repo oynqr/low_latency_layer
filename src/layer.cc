@@ -177,7 +177,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(
         return VK_ERROR_INITIALIZATION_FAILED;
     }
 
-    const auto create_info = [&]() -> auto {
+    const auto find_create_info = [&](const VkLayerFunction function) {
         for (auto i = static_cast<const VkBaseInStructure*>(pCreateInfo->pNext);
              i; i = i->pNext) {
             if (i->sType != VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO) {
@@ -186,16 +186,23 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(
 
             const auto info =
                 reinterpret_cast<const VkLayerDeviceCreateInfo*>(i);
-            if (info->function != VK_LAYER_LINK_INFO) {
+            if (info->function != function) {
                 continue;
             }
             return info;
         }
         return static_cast<const VkLayerDeviceCreateInfo*>(nullptr);
-    }();
+    };
+
+    const auto create_info = find_create_info(VK_LAYER_LINK_INFO);
     if (!create_info || !create_info->u.pLayerInfo) {
         return VK_ERROR_INITIALIZATION_FAILED;
     }
+
+    const auto set_loader_data = [&]() -> PFN_vkSetDeviceLoaderData {
+        const auto info = find_create_info(VK_LOADER_DATA_CALLBACK);
+        return info ? info->u.pfnSetDeviceLoaderData : nullptr;
+    }();
 
     const auto gipa = create_info->u.pLayerInfo->pfnNextGetInstanceProcAddr;
     const auto gdpa = create_info->u.pLayerInfo->pfnNextGetDeviceProcAddr;
@@ -305,9 +312,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(
     const auto lock = std::scoped_lock{layer_context.mutex};
     assert(!layer_context.contexts.contains(key));
     layer_context.contexts.try_emplace(
-        key,
-        std::make_shared<DeviceContext>(context->instance, *context, *pDevice,
-                                        was_layer_enabled, std::move(vtable)));
+        key, std::make_shared<DeviceContext>(
+                 context->instance, *context, *pDevice, was_layer_enabled,
+                 std::move(vtable), set_loader_data));
 
     return VK_SUCCESS;
 }

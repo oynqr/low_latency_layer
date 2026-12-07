@@ -58,6 +58,17 @@ TimestampPool::QueryChunk::CommandBuffersOwner::CommandBuffersOwner(
     };
     THROW_NOT_VKSUCCESS(device_context.vtable.AllocateCommandBuffers(
         device_context.device, &cbai, std::data(this->command_buffers)));
+
+    // We bypassed the loader, so layers below us (e.g. validation) can't
+    // dispatch with these until we set their dispatch data.
+    if (const auto& set_loader_data = device_context.set_device_loader_data;
+        set_loader_data) {
+
+        for (const auto& command_buffer : this->command_buffers) {
+            THROW_NOT_VKSUCCESS(
+                set_loader_data(device_context.device, command_buffer));
+        }
+    }
 }
 
 TimestampPool::QueryChunk::CommandBuffersOwner::~CommandBuffersOwner() {
